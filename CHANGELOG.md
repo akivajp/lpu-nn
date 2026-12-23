@@ -2,6 +2,33 @@
 
 日本語版は [CHANGELOG.ja.md](CHANGELOG.ja.md) にあります。
 
+## Unreleased
+
+### Added
+
+- Python 3.14 and 3.15 in the classifiers, and 3.15 in the test matrix.
+- Tests for the HTTP interface of `lpu-nn-serve-seq2seq`.
+- Dependabot for weekly GitHub Actions updates.
+
+### Changed
+
+- The page of `lpu-nn-serve-seq2seq` is rewritten without jQuery and
+  Bootstrap, so it loads nothing from other hosts. It follows the dark mode
+  and narrow screens, does not submit on the Enter that confirms an input
+  method conversion, and keeps the history per model.
+
+### Fixed
+
+- `uv sync` failed where uv picked Python 3.15, because the locked PyTorch
+  has no wheel for it. `.python-version` now selects 3.13 for development.
+- `lpu-nn-serve-seq2seq`: a non-numeric `timeout` returned an HTML error page
+  instead of JSON; a model path containing `=` crashed the command; `~` in
+  `name=~/path` was not expanded; the page showed a limit of 500 characters
+  whatever `--max-length` said, and reported nothing when the server could
+  not be reached; model names were not escaped in the page.
+- The usage line of the training commands, `lpu-nn-run-tokenizer` and
+  `lpu-nn-serve-seq2seq` showed a description in place of the command name.
+
 ## 0.1.0 (2026-09-20)
 
 ### Changed

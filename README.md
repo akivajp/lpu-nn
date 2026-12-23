@@ -1,5 +1,10 @@
 # LPU-NN
 
+![test](https://github.com/akivajp/lpu-nn/actions/workflows/test.yml/badge.svg)
+![version](https://img.shields.io/pypi/v/lpu-nn.svg)
+![python](https://img.shields.io/pypi/pyversions/lpu-nn.svg)
+![license](https://img.shields.io/pypi/l/lpu-nn.svg)
+
 Neural language processing models on PyTorch, built on
 [LPU](https://github.com/akivajp/lpu).
 
@@ -11,7 +16,7 @@ This package revives a private research codebase written in 2019-2020 for
 reproducing and prototyping neural language processing models. It is being
 ported and modernized incrementally, so the API is not yet stable.
 
-What currently runs end to end on PyTorch 2.x / Python 3.13:
+What currently runs end to end on PyTorch 2.x:
 
 - sequence-to-sequence training (`lpu-nn-train-seq2seq`)
 - decoding with beam search (`lpu-nn-run-seq2seq`)
@@ -30,10 +35,17 @@ The whole of the original codebase is ported.
 
 ## Requirements
 
-- Python 3.10 or later
+- Python 3.10 or later (3.15 needs a PyTorch release that supports it, such
+  as 2.16)
 - PyTorch 2.4 or later (a CUDA build is recommended for training)
 
 ## Installation
+
+```shell
+$ pip install lpu-nn
+```
+
+To install the latest `master` instead:
 
 ```shell
 $ pip install 'lpu-nn @ git+https://github.com/akivajp/lpu-nn.git'
@@ -43,12 +55,13 @@ For development:
 
 ```shell
 $ uv sync
+$ uv run pytest
 ```
 
 Training curves are written only when the optional `plot` extra is installed:
 
 ```shell
-$ pip install 'lpu-nn[plot] @ git+https://github.com/akivajp/lpu-nn.git'
+$ pip install 'lpu-nn[plot]'
 ```
 
 ## Usage
@@ -201,7 +214,8 @@ $ lpu-nn-serve-seq2seq ja-en=workdir/record.best_dev_bleu --port 8000
 
 It answers `GET /` with a page for trying the model out, `/api/models` with
 the names it was given, and `/api/decode` with the decoded output as JSON.
-Several `name=path` pairs can be served at once.
+Several `name=path` pairs can be served at once. The page loads nothing from
+other hosts, so it also works on a closed network.
 
 The server listens on `127.0.0.1` unless `--host` says otherwise, and it
 does not run in bottle's debug mode, which would return tracebacks to
