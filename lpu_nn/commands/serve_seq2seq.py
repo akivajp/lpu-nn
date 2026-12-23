@@ -52,6 +52,11 @@ dprint(TEMPLATE_PATH)
 
 TIMEZONE = ZoneInfo('Asia/Tokyo')
 
+# 起動時に main() が埋める。モデル名 -> 学習済みモデル
+models: dict = {}
+trainers: dict = {}
+logpath: "str | None" = None
+
 def timestamp():
     """The current time in the configured zone
 
@@ -88,8 +93,9 @@ def timestamp():
 @route('/')
 def index():
     model_names = models.keys()
-    context = {'model_names': model_names}
-    return template('seq2seq.html', context)
+    context = {'model_names': model_names, 'max_length': MAX_LENGTH}
+    # bottle の jinja2 は既定で自動エスケープが無効のため、明示的に有効にする
+    return template('seq2seq.html', context, template_settings={'autoescape': True})
 
 @route('/api/decode', method=['GET', 'POST'])
 def decode():
@@ -98,7 +104,6 @@ def decode():
     input_list = params.getall('input')
     timeout = params.get('timeout', 10)
     dprint(timeout)
-    timeout = float(timeout)
     dprint(input_list)
     dprint(type(input_list))
     result = {}
@@ -106,6 +111,14 @@ def decode():
     result["timeout"] = timeout
     result["model_name"] = model_name
     try:
+        # 数値でない timeout も、他のエラーと同じく JSON で返す
+        # (以前は try の外で変換しており、bottle の HTML エラーページになっていた)
+        try:
+            timeout = result["timeout"] = float(timeout)
+        except ValueError:
+            response.status = 500
+            result["error"] = {'message': f"Parameter 'timeout' is not a number: {timeout}"}
+            return result
         if not model_name:
             response.status = 500
             result["error"] = {'message': "Mandatory parameter 'model_name' is not given."}
@@ -181,6 +194,22 @@ def get_model_names():
     result_json = json.dumps(result)
     return result_json
 
+def parse_model_mapping(keyval: str) -> "tuple[str, str]":
+    """Split a "name=path" argument into its two sides
+
+    "名前=パス" の引数を名前とパスに分ける。
+
+    区切りは最初の "=" のみとし、パス側に "=" を含められるようにする。
+    シェルは "名前=~/..." の "~" を展開しないため、ここで展開する。
+
+    Raises:
+        ValueError: 名前かパスが欠けている場合。
+    """
+    name, _sep, path = keyval.partition('=')
+    if not name or not path:
+        raise ValueError(f"expected 'name=path', but got: {keyval!r}")
+    return name, os.path.expanduser(path)
+
 
 def main():
     #global trainer
@@ -189,18 +218,21 @@ def main():
     global models
     global logpath
     global MAX_LENGTH
-    parser = argparse.ArgumentParser('Sequence-to-Sequence Server')
+    parser = argparse.ArgumentParser(description='Sequence-to-Sequence Server')
     #parser.add_argument('model_mapping', help='model mapping string ("name1=model_path1,name2=model_path2,...")')
     parser.add_argument('model_mapping', help='pair of model name and path with format as "model_name=model_path" (e.g. "trans_ja-en=~/models/trans_ja-en/record.best_dev_acc")', nargs='*')
-    parser.add_argument('--port', '-P', type=int, default=DEFAULT_PORT)
+    parser.add_argument('--port', '-P', type=int, default=DEFAULT_PORT,
+                        help='port to listen on (default: %(default)s)')
     # 既定では localhost のみで待ち受ける。従来は 0.0.0.0 に固定されており、
     # 研究用の手元サーバがネットワークへそのまま露出していた
     parser.add_argument('--host', '-H', type=str, default=DEFAULT_HOST,
                         help=f'address to listen on (default: {DEFAULT_HOST})')
     parser.add_argument('--reloader', action='store_true',
                         help='restart the server when a source file changes')
-    parser.add_argument('--logpath', '--log', '-L', type=str, default=None)
-    parser.add_argument('--max-length', '-M', type=int, default=MAX_LENGTH)
+    parser.add_argument('--logpath', '--log', '-L', type=str, default=None,
+                        help='path of a file to append every request and its result to')
+    parser.add_argument('--max-length', '-M', type=int, default=MAX_LENGTH,
+                        help='maximum number of input characters (default: %(default)s)')
     parser.add_argument('--gpu', '-G', type=int, default=-1, help='GPU ID (negative value indicates CPU)')
     args = parser.parse_args()
     if BOTTLE_IMPORT_ERROR is not None:
@@ -214,7 +246,10 @@ def main():
     models = {}
     #for keyval in args.model_mapping.split(','):
     for keyval in args.model_mapping:
-        name, model = keyval.split('=')
+        try:
+            name, model = parse_model_mapping(keyval)
+        except ValueError as e:
+            parser.error(str(e))
         dprint(name)
         dprint(model)
         if name in models:
