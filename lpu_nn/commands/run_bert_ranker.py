@@ -83,10 +83,10 @@ def main():
     parser.add_argument('--gpu', '-G', type=int, default=-1, help='GPU ID (negative value indicates CPU)')
     parser.add_argument('--ideep', '-I', type=bool, default=False, nargs='?', const=True, help='Using iDeep64 (ignoreing gpu setting, enabled if possible')
     parser.add_argument('--debug', '-D', action='store_true', help='Debug mode')
-    parser.add_argument('--logging', '--log', type=str, default=None, help='Path of file to log (default: %(default)s')
+    parser.add_argument('--logging', '--log', type=str, default=None, help='Path of file to log (default: %(default)s)')
     parser.add_argument('--batch_size', '-B', type=int, default=1, help='Batch Size (more than 1 enable batch decode and disable beam decode)')
     parser.add_argument('--beam_width', '--beam', '-n', type=int, default=10, help='Beam width')
-    parser.add_argument('--incomplete_cost', '--incomp', '-c', type=int, default=100, help='Cost of end-of-sentence symbold of incomplete sentence')
+    parser.add_argument('--incomplete_cost', '--incomp', '-c', type=int, default=100, help='Cost of end-of-sentence symbol of incomplete sentence')
     parser.add_argument('--replies', '--reply', '-r', type=str, default=None, help='Path to the file path containing all the candidates of replies')
 
     args = parser.parse_args()

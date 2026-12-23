@@ -2077,7 +2077,7 @@ class Trainer:
         if default is None:
             default = cls.default
         parser: dict[str, Any] = {}
-        parser['main'] = main= argparse.ArgumentParser(f"{model_name} Trainer", add_help=False)
+        parser['main'] = main= argparse.ArgumentParser(description=f"{model_name} Trainer", add_help=False)
         main.add_argument('--help', '-h', action='store_true', help=_('show this help message and exit'))
         main.add_argument('workdir', help='directory path to write the training dataset, trained models, evaluation status, etc', nargs='?')
         main.add_argument('train_files', metavar='train_file', help='path to the training data (tab separated values, or column-split files)', nargs='*')
@@ -2111,7 +2111,7 @@ class Trainer:
 
         parser['logging'] = group = main.add_argument_group('logging', 'arguments for logging options')
         group.add_argument('--debug', '-D', action='store_true', help='Debug mode')
-        group.add_argument('--logging', '--log', type=str, default=None, help='Path of file to log (default: %(default)s')
+        group.add_argument('--logging', '--log', type=str, default=None, help='Path of file to log (default: %(default)s)')
 
         parser['training'] = group = main.add_argument_group('training', 'arguments for training options')
         cls.add_argument(group, default.train.batch_size, '--batch-size', '--batch', '--bs', '-B', type=int, help='Size of mini-batch')

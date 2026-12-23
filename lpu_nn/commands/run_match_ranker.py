@@ -280,7 +280,7 @@ def main():
     parser.add_argument('model', help='path to read the trained model (directory or config path)')
     parser.add_argument('--gpu', '-G', type=int, default=-1, help='GPU ID (negative value indicates CPU)')
     parser.add_argument('--debug', '-D', action='store_true', help='Debug mode')
-    parser.add_argument('--logging', '--log', type=str, default=None, help='Path of file to log (default: %(default)s')
+    parser.add_argument('--logging', '--log', type=str, default=None, help='Path of file to log (default: %(default)s)')
     parser.add_argument('--batch_size', '-B', type=int, default=1, help='Batch Size (more than 1 enable batch decode and disable beam decode)')
     parser.add_argument('--replies', '--reply', '-r', type=str, default=None, help='Path to the file path containing all the candidates of replies')
     parser.add_argument('--evaluate', '--eval', '-E', type=str, default=None)

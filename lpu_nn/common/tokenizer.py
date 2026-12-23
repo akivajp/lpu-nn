@@ -299,7 +299,7 @@ def train_tokenizer(model_prefix: str, train_files: "str | Iterable[str]",
     return model_path
 
 def main() -> None:
-    parser = argparse.ArgumentParser("Tokenizer Trainer")
+    parser = argparse.ArgumentParser(description="Tokenizer Trainer")
     parser.add_argument("model_prefix", type=str, help="output model prefix")
     parser.add_argument("train_files", type=str, nargs="+", help="input text files to train tokenizer")
     parser.add_argument("--vocab-size", "--vsize", "--size", "-V", type=int, default=DEFAULT_VOCAB_SIZE, help="vocabulary size (default: %(default)s)")

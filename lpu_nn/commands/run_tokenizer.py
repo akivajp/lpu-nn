@@ -37,7 +37,7 @@ def run_tokenizer(model, output_format=DEFAULT_FORMAT):
             raise ValueError(f'Unknown format: {output_format}')
 
 def main():
-    parser = argparse.ArgumentParser("Tokenizer")
+    parser = argparse.ArgumentParser(description="Tokenizer")
     parser.add_argument("model", type=str, help="model path")
     parser.add_argument("--format", "-F", default=DEFAULT_FORMAT, choices=FORMAT_CHOICES, help='output format')
     parser.add_argument("--debug", "-D", action="store_true", help="enable debug mode")
