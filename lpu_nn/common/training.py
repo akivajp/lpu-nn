@@ -9,6 +9,7 @@ import argparse
 import datetime
 import gc
 import glob
+import json
 import math
 import os
 import platform
@@ -380,6 +381,8 @@ class Trainer:
         self.config = Config(self.default)
         # --resume で読み込んだチェックポイントのモデル設定 (未読込なら空)
         self.checkpoint_model_params: dict[str, Any] = {}
+        # 同じく、チェックポイントを書いたときの最適化器の名前
+        self.checkpoint_optimizer: str | None = None
         # 構築時には未設定で、後から setup で入る
         self.idmaps: Any = None
         self.last_loss: Any = None
@@ -679,6 +682,7 @@ class Trainer:
         self.checkpoint_model_params = {
             key: config['model'][key] for key in self.default['model']
         }
+        self.checkpoint_optimizer = config['train']['optimizer']
         if self.args is not None:
             config = self.update_config(config, self.args)
             config = self.restore_checkpoint_model_params(config)
@@ -727,9 +731,17 @@ class Trainer:
         optimizer_path = path
         if os.path.exists(optimizer_path):
             loaded_optimizer_state_dict = torch.load(optimizer_path, 'cpu')
+            # load_state_dict はモーメントと一緒に学習率や weight decay も
+            # 保存時の値へ戻す。それらは設定 (再開時の指定を反映済み) に従う
+            settings = [
+                {key: val for key, val in group.items() if key != 'params'}
+                for group in optimizer.param_groups
+            ]
             try:
                 logger.info(f"loading optimizer from '{optimizer_path}' ...")
                 optimizer.load_state_dict(loaded_optimizer_state_dict)
+                for group, setting in zip(optimizer.param_groups, settings, strict=True):
+                    group.update(setting)
             except Exception as e:
                 logger.error(repr(e))
                 logger.info("failed to load optimizer parameters")
@@ -737,6 +749,33 @@ class Trainer:
         else:
             raise RuntimeError(f"Not found file: {optimizer_path}")
         return optimizer
+
+    @staticmethod
+    def restore_best_scores(config: Any, model_path: str) -> None:
+        """Take the best scores from the config.json beside a checkpoint
+
+        チェックポイントに並ぶ config.json から、これまでの最良値を取り込む。
+
+        The model is written before the scores of its epoch are compared, so
+        the configuration inside it lacks them, and only config.json is
+        updated afterwards. Resuming from the former alone let a worse model
+        replace `record.best_*`.
+
+        モデルは、そのエポックの評価値を比較する前に書き出される。そのため
+        内部の設定には最新の最良値が入っておらず、後から更新されるのは
+        config.json だけである。以前は再開すると古い最良値と比べることになり、
+        悪いモデルで `record.best_*` が置き換わることがあった。
+        """
+        config_path = os.path.join(os.path.dirname(model_path), 'config.json')
+        try:
+            with open(config_path, encoding='utf-8') as fobj:
+                log = json.load(fobj)['log']
+        except (OSError, ValueError, KeyError) as e:
+            logger.debug(f"could not read the best scores from '{config_path}': {e!r}")
+            return
+        for key, val in log.items():
+            if key.startswith(('best_', 'min_', 'last_')):
+                config['log.' + key] = val
 
     def load_train_data(self, path: "str | None" = None) -> Any:
         curriculum = self.config.data.train.curriculum
@@ -783,6 +822,7 @@ class Trainer:
         if model_path is None:
             raise RuntimeError("not found files: {}".format(str.join(', ', path_candidates)))
         config, model = self.load_model(model_path)
+        self.restore_best_scores(config, model_path)
         # record_dir は reuse_dataset でも使うため、分岐の外で決める
         # (以前は load_optimizer の分岐内でしか代入されず、
         #  reuse_dataset=True かつ load_optimizer=False で
@@ -790,7 +830,16 @@ class Trainer:
         record_dir = os.path.dirname(model_path)
         if load_optimizer:
             optimizer_path = os.path.join(record_dir, 'optimizer.pt')
-            optimizer = self.load_optimizer(optimizer_path, config, model)
+            optimizer_name = str(config.data.train.optimizer).lower()
+            if self.checkpoint_optimizer in (None, optimizer_name):
+                optimizer = self.load_optimizer(optimizer_path, config, model)
+            else:
+                # 別の最適化器の状態を読み込むと、必要な項目が欠けたまま
+                # 最初の更新で KeyError になり、1 歩も学習せずに終わっていた
+                logger.info(
+                    f"the optimizer was changed from {self.checkpoint_optimizer} "
+                    f"to {optimizer_name}, starting with a fresh state")
+                optimizer = setup_optimizer(config, model)
         else:
             optimizer = None
         if reuse_dataset:
@@ -815,7 +864,6 @@ class Trainer:
             logger.debug("matplotlib is not installed, skipping the plot")
             return False
         try:
-            import json
             matplotlib.use('Agg')
             import matplotlib.pyplot as plt
             if not isinstance(fields_y, (tuple,list)):
@@ -1491,7 +1539,10 @@ class Trainer:
         if not link_only:
             self.save_status(self.args.workdir, 'tmp')
             self.save_dataset()
-        self.link_status(self.args.workdir, 'latest', 'prev', log=False)
+            # link_only は同じエポックの記録を貼り直すだけなので、prev は
+            # 動かさない (以前は prev が常に latest と同じエポックになり、
+            # latest を読めないときの代わりにならなかった)
+            self.link_status(self.args.workdir, 'latest', 'prev', log=False)
         self.link_status(self.args.workdir, 'tmp', 'latest', log=True)
 
     def save_best_status(self, path: str, report: Any, report_name: str,
@@ -2054,9 +2105,9 @@ class Trainer:
                     if cdata.train.optimizer in ['adam', 'amsgrad', 'adabound', 'amsbound']:
                         weight_decay_rate = cdata.train.weight_decay_rate * min(1.0, train_step / weight_decay_warmup_steps)
                         self.optimizer.weight_decay_rate = weight_decay_rate
-                        #self.optimizer.param_groups[0]['weight_decay'] = weight_decay_rate
-                        for param_group in self.optimizer.param_groups:
-                            param_group['weight_decay'] = weight_decay_rate
+                        # 2 つ目のグループは bias と 1 次元パラメータで、
+                        # weight decay を掛けない (setup_optimizer を参照)
+                        self.optimizer.param_groups[0]['weight_decay'] = weight_decay_rate
 
     @classmethod
     def add_argument(cls, parser: Any, default: Any, *args: Any, **kwargs: Any) -> Any:
@@ -2153,7 +2204,7 @@ class Trainer:
         group.add_argument('--optimizer', '-O', type=str, default=None, choices=['sgd', 'adam', 'amsgrad', 'adabound', 'amsbound', 'lamb'], help=f'Optimizer (default: {default.train.optimizer})')
         group.add_argument('--move-optimizer', '-M', action='store_true', help='move optimizer states into CPU memory (more efficifient for video memory usage, less for computation')
         group.add_argument('--gradient-clipping', '--grad-clip', '--gc', type=float, default=None, help='Gradient clipping (default: %(default)s)')
-        cls.add_argument(group, default.train.sgd_learning_rate, '--learning-rate', '--lr', type=float, help='Optimizer learning rate')
+        cls.add_argument(group, default.train.sgd_learning_rate, '--learning-rate', '--lr', dest='sgd_learning_rate', type=float, help='Optimizer learning rate')
         group.add_argument('--weight-decay-rate', '--weight-decay', '--l2-decay', '--decay', '--wd', type=float, default=None, help=f'Gradient clipping (default: {default.train.weight_decay_rate})')
         group.add_argument('--weight-decay-warmup-steps', '--weight-decay-warmup', '--wdws', type=int, default=None, help=f'Number of warming up steps for weight decay (default: {default.train.weight_decay_warmup_steps})')
 

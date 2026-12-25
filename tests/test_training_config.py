@@ -14,6 +14,7 @@ import subprocess
 import sys
 
 import pytest
+import torch
 
 from lpu_nn.common import training
 
@@ -179,6 +180,39 @@ class TestResume:
         assert 'override_model_params' not in config.get('model', {})
         assert 'override_model_params' not in config.get('train', {})
         assert 'override_model_params' not in config.get('log', {})
+
+
+class TestResumedOptimizer:
+    '''A replaced optimizer has to train, not only to be recorded
+
+    差し替えた最適化器が、設定に残るだけでなく実際に学習できること。
+    '''
+
+    @pytest.mark.parametrize('name', ['sgd', 'adabound', 'amsbound'])
+    def test_the_run_goes_on_with_another_optimizer(self, resumable, name):
+        # 元は lamb。以前はその状態を読み込んだまま最初の更新で KeyError に
+        # なり、終了コード 0 のまま何も学習せずに終わっていた
+        resume(resumable, '--optimizer', name)
+        config = saved_config(resumable)
+        assert config['train']['optimizer'] == name
+        assert config['log']['epoch'] == 2
+
+    def test_the_learning_rate_of_sgd_can_be_changed(self, resumable):
+        resume(resumable, '--optimizer', 'sgd', '--warmup-steps', '0',
+               '--learning-rate', '0.02')
+        train(resumable, '--resume', 'latest', '--num-epochs', '3',
+              '--learning-rate', '0.01')
+        state = torch.load(resumable / 'record.latest' / 'optimizer.pt', 'cpu')
+        assert [group['lr'] for group in state['param_groups']] == [0.01, 0.01]
+
+
+class TestResumedRecords:
+    def test_the_previous_record_is_one_epoch_behind(self, resumable):
+        # 以前は latest と同じエポックになり、代わりにならなかった
+        resume(resumable)
+        with open(resumable / 'record.prev' / 'config.json', encoding='utf-8') as fobj:
+            assert json.load(fobj)['log']['epoch'] == 1
+        assert saved_config(resumable)['log']['epoch'] == 2
 
 
 class TestFloat16:

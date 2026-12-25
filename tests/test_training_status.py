@@ -92,6 +92,16 @@ class TestLoadStatus:
             str(workdir / 'record.latest'), load_optimizer=False, reuse_dataset=True)
         assert trainer.model is not None
 
+    def test_the_best_scores_come_from_the_config_file(self, trained):
+        # モデル内の設定は、そのエポックの最良値が決まる前に書かれている
+        record = trained / 'record.latest'
+        with open(record / 'config.json', encoding='utf-8') as fobj:
+            expected = json.load(fobj)['log']['best_train_loss']
+        stored = torch.load(record / 'model.pt', 'cpu')['config']['log']
+        assert 'best_train_loss' not in stored
+        trainer = Seq2SeqTrainer().load_status(str(trained), record='latest')
+        assert trainer.config.data.log.best_train_loss == expected
+
     def test_a_checkpoint_without_a_vocabulary_is_reported(self, trained, tmp_path):
         # 以前は UnboundLocalError になっていた
         state = torch.load(

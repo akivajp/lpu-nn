@@ -13,6 +13,7 @@ import pytest
 import torch
 from torch import nn
 
+from lpu.common.config import Config
 from lpu_nn.common import training
 
 
@@ -253,3 +254,18 @@ def _config_data(batch_type, batch_size):
     data.model = ConfigData()
     data.model.max_length = 16
     return data
+
+
+class TestWeightDecayWarmup:
+    def test_the_biases_stay_free_of_weight_decay(self):
+        # ウォームアップ中の値が、対象外のグループにも書き込まれていた
+        model = nn.Linear(3, 2)
+        config = Config(training.default)
+        config.data.train.weight_decay_rate = 0.01
+        config.data.train.weight_decay_warmup_steps = 10
+        config.data.model.embed_size = 32
+        optimizer = training.setup_optimizer(config, model)
+        trainer = SimpleNamespace(config=config, model=model, optimizer=optimizer)
+        for _ in range(5):
+            training.Trainer.update_train_step(trainer)
+        assert [group['weight_decay'] for group in optimizer.param_groups] == [0.005, 0]
