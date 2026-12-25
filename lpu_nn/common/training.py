@@ -9,6 +9,7 @@ import argparse
 import datetime
 import gc
 import glob
+import hashlib
 import json
 import math
 import os
@@ -163,6 +164,9 @@ default.log.eval_timeout = None
 default.log.train_step = 0
 default.log.fed_samples = 0
 default.log.fed_tokens = 0
+# 整形した訓練データの SHA-256。再開時に渡されたコーパスが、前回と同じかを
+# 見分けるために使う
+default.log.train_data_digest = None
 #default.log.fed_src_tokens = 0
 #default.log.fed_trg_tokens = 0
 #default.log.fed_tokens = 0
@@ -1638,6 +1642,41 @@ class Trainer:
                 return self.model.max_steps
         return None
 
+    def needs_new_train_data(self, args: Any) -> bool:
+        """Format the given corpus, and tell whether to train on the result
+
+        渡されたコーパスを整形し、それを訓練データとして使うかどうかを返す。
+
+        On a resume, the dataset of the checkpoint carries what was learned
+        about each sample, so it is kept as long as the corpus is the one it
+        was made from. Another corpus replaces it; it used to be ignored
+        without a word.
+
+        再開時は、チェックポイントの訓練データがサンプルごとの学習の記録を
+        持っているため、元のコーパスが同じなら引き継ぐ。別のコーパスが
+        渡されたら置き換える (以前は何も言わずに無視していた)。
+        """
+        exists = bool(args.resume) and os.path.exists(self.train_data_path)
+        if exists and args.train_file is None:
+            return False
+        log = self.config.data.log
+        logger.info(f"formatting train data into: {self.temp_train_data_path}")
+        build_train_data(self.main_fields, self.temp_train_data_path, args.train_file,
+                         max_length=self.config.data.model.max_length)
+        sha256 = hashlib.sha256()
+        with open(self.temp_train_data_path, 'rb') as fobj:
+            for chunk in iter(lambda: fobj.read(1 << 20), b''):
+                sha256.update(chunk)
+        digest = sha256.hexdigest()
+        if exists and digest == log.train_data_digest:
+            safe_remove(self.temp_train_data_path)
+            return False
+        if exists:
+            logger.info("the training corpus is not known to be the one of the checkpoint, "
+                        "starting with fresh sample statistics")
+        log.train_data_digest = digest
+        return True
+
     def setup_model(self, args: Any) -> Any:
         #self.args = args
         cdata = self.config.data
@@ -1712,7 +1751,7 @@ class Trainer:
             self.labels_path = os.path.join(args.workdir, 'labels.txt')
         #if not os.path.exists(self.main_train_data_path):
         #if not os.path.exists(self.train_data_path):
-        if not args.resume or not os.path.exists(self.train_data_path):
+        if self.needs_new_train_data(args):
             #if comm_main:
             if True:
                 #if 'labels' in args:
@@ -1723,19 +1762,17 @@ class Trainer:
                 #                    line = line.strip()
                 #                    fobj_out.write("{}\t{}\n".format(line,line))
                 #safe_remove(self.main_train_data_path)
-                safe_remove(self.train_data_path)
                 #logger.info("formatting train data into: {}".format(self.main_train_data_path))
                 #logger.info("formatting train data into: {}".format(self.worker_temp_path))
-                logger.info(f"formatting train data into: {self.temp_train_data_path}")
                 #build_train_data(self.main_train_data_path, args.train_file, self.vocab)
                 #build_train_data(self.main_fields, self.worker_temp_path, args.train_file, self.vocab)
                 #build_train_data(self.main_fields, self.worker_temp_path, args.train_file, self.vocab, max_length=cdata.model.max_length)
                 #build_train_data(self.main_fields, self.worker_temp_path, args.train_file, max_length=cdata.model.max_length)
-                build_train_data(self.main_fields, self.temp_train_data_path, args.train_file, max_length=cdata.model.max_length)
                 #safe_link(self.worker_temp_path, self.main_train_data_path)
                 #safe_rename(self.worker_temp_path, self.main_train_data_path)
                 safe_rename(self.temp_train_data_path, self.train_data_path)
-                if 'labels' in args:
+                # 再開時は、モデルが学習したラベルの順序を変えない
+                if 'labels' in args and not (args.resume and os.path.exists(self.labels_path)):
                     self.load_labels(args.labels)
                     self.save_labels(self.labels_path)
         if args.dev_file:
@@ -1747,7 +1784,16 @@ class Trainer:
         else:
             self.test_df = None
         if 'labels' in args:
-            self.load_labels(args.labels)
+            labels = args.labels
+            if labels is None and os.path.exists(self.labels_path):
+                # 訓練データは保存のたびに並びが変わるので、そこから作り直すと
+                # 再開時にラベルの番号が入れ替わる
+                labels = self.labels_path
+            self.load_labels(labels)
+            unknown = set(Dataset(self.train_data_path, self.sep).to_df(self.main_fields).s2) - set(self.labels)
+            if unknown:
+                logger.warning(f"{len(unknown)} labels of the training data are not in the label list "
+                               f"and count as <unk>: {str.join(', ', sorted(unknown)[:10])}")
             cdata.model.num_classes = len(self.labels)
 
         ### model setting

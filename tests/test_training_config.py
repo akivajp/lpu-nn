@@ -28,14 +28,14 @@ BASE_ARGS = [
 ]
 
 
-def train(workdir, *extra, check=True):
+def train(workdir, *extra, check=True, corpus=CORPUS, command='train_seq2seq'):
     '''Run one epoch of training with the given extra arguments
 
     追加引数を与えて 1 エポック訓練する。
     '''
     result = subprocess.run([
-        sys.executable, '-m', 'lpu_nn.commands.train_seq2seq',
-        str(workdir), CORPUS, *BASE_ARGS, *extra,
+        sys.executable, '-m', f'lpu_nn.commands.{command}',
+        str(workdir), corpus, *BASE_ARGS, *extra,
     ], capture_output=True, cwd=REPO_ROOT)
     if check:
         assert result.returncode == 0, result.stderr.decode()[-2000:]
@@ -254,3 +254,70 @@ class TestIgnoredArguments:
         ignored = set(re.findall(r"ignore\.append\('([a-z_]+)'\)", sources[1]))
         for flag in flags:
             assert flag.replace('-', '_') in ignored, f'--{flag} is not ignored'
+
+
+class TestResumedCorpus:
+    """A resume trains on the corpus it is given
+
+    再開時は、渡されたコーパスで学習する。
+    """
+
+    def test_another_corpus_replaces_the_one_of_the_checkpoint(self, resumable, tmp_path):
+        # README の例のとおりに別のコーパスを渡しても、黙って無視されていた
+        other = tmp_path / 'more.tsv'
+        with open(CORPUS, encoding='utf-8') as fobj:
+            other.write_text(''.join(fobj.readlines()[:40]), encoding='utf-8')
+        train(resumable, '--resume', 'latest', '--num-epochs', '2', corpus=str(other))
+        data = (resumable / 'record.latest' / 'train_data.tsv').read_text(encoding='utf-8')
+        assert len(data.splitlines()) == 41
+
+    def test_the_same_corpus_keeps_the_sample_statistics(self, resumable):
+        result = resume(resumable)
+        assert b'fresh sample statistics' not in result.stderr
+        assert not (resumable / 'record.tmp' / 'temp_train_data.tsv').exists()
+
+
+class TestResumedLabels:
+    """The classes keep their numbers over a resume
+
+    再開しても、クラスの番号は変わらない。
+    """
+
+    def test_the_label_order_does_not_follow_the_training_data(self, tmp_path):
+        # 並べ替わった訓練データから番号を作り直すと、出力層の意味が入れ替わる
+        corpus = tmp_path / 'class.tsv'
+        rows = [(f'{word} one two', label) for word in ('three', 'four', 'five', 'six')
+                for label in ('b', 'a', 'c')]
+        corpus.write_text(''.join(f'{s}\t{label}\n' for s, label in rows * 4), encoding='utf-8')
+        workdir = tmp_path / 'work'
+        args = {'command': 'train_bert_classifier', 'corpus': str(corpus)}
+        train(workdir, '--vocab-size', '30', **args)
+        before = (workdir / 'labels.txt').read_text(encoding='utf-8')
+        data = workdir / 'record.latest' / 'train_data.tsv'
+        lines = data.read_text(encoding='utf-8').splitlines(keepends=True)
+        data.write_text(''.join([lines[0], *sorted(lines[1:], reverse=True)]), encoding='utf-8')
+        trainer = _resumed_labels(workdir, corpus)
+        assert (workdir / 'labels.txt').read_text(encoding='utf-8') == before
+        assert trainer == before.splitlines()
+
+
+def _resumed_labels(workdir, corpus):
+    '''Resume in this process and return the labels the trainer uses
+
+    このプロセスの中で再開し、トレーナーが使うラベルの並びを返す。
+    '''
+    from lpu_nn.commands import train_bert_classifier
+
+    seen = {}
+
+    class Recorder(train_bert_classifier.BertClassifierTrainer):
+        def setup_model(self, args):
+            super().setup_model(args)
+            seen['labels'] = list(self.labels)
+
+    argv = ['train', str(workdir), str(corpus), '--resume', 'latest', *BASE_ARGS,
+            '--num-epochs', '2']
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, 'argv', argv)
+        training.main(Recorder, 'Classifier')
+    return seen['labels']
