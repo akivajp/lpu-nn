@@ -8,7 +8,9 @@
 
 - Resuming a run (`--resume`):
   - a corpus given on the command line was ignored. It now replaces the one
-    of the checkpoint, unless it is the same one.
+    of the checkpoint, unless it is the same one. Checkpoints of 0.1.1 and
+    earlier do not tell, so their first resume replaces it in any case, and
+    starts the statistics of each sample afresh (the weights are kept).
   - changing `--optimizer` to one with another kind of state ended the run at
     the first step, with exit status 0.
   - the learning rate, the weight decay and other optimizer settings on the
@@ -24,7 +26,8 @@
   normalization.
 - `lpu-nn-run-bert-classifier`, and the MRR and P@k of the classifier
   training, left out the leading `<cls>` the model is trained with, so the
-  predictions disagreed with the accuracy shown during the training.
+  predictions disagreed with the accuracy shown during the training. The
+  predictions of existing models change; they need no new training.
 - A sentence or label such as `None`, `NA` or `123` was read as a missing
   value or a number, which stopped the training.
 - A blank line or a missing column in the development or test data stopped the
