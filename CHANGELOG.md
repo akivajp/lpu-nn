@@ -2,6 +2,38 @@
 
 日本語版は [CHANGELOG.ja.md](CHANGELOG.ja.md) にあります。
 
+## Unreleased
+
+### Fixed
+
+- Resuming a run (`--resume`):
+  - a corpus given on the command line was ignored. It now replaces the one
+    of the checkpoint, unless it is the same one.
+  - changing `--optimizer` to one with another kind of state ended the run at
+    the first step, with exit status 0.
+  - the learning rate, the weight decay and other optimizer settings on the
+    command line were overwritten by the saved ones.
+  - the best scores of the last epoch were forgotten, so a worse model could
+    replace `record.best_*`.
+  - the classifier could renumber its labels, and train the output layer
+    towards other classes.
+- `record.prev` was the same epoch as `record.latest`; it is now the one
+  before.
+- `--learning-rate` had no effect, even with `--optimizer sgd`.
+- The warm-up of the weight decay also applied it to the biases and the layer
+  normalization.
+- `lpu-nn-run-bert-classifier`, and the MRR and P@k of the classifier
+  training, left out the leading `<cls>` the model is trained with, so the
+  predictions disagreed with the accuracy shown during the training.
+- A sentence or label such as `None`, `NA` or `123` was read as a missing
+  value or a number, which stopped the training.
+- A blank line or a missing column in the development or test data stopped the
+  command. Such lines are now skipped with a warning.
+- A negative `--random-seed` always failed; it now picks a seed at random, as
+  the code intended.
+- A byte that is not valid UTF-8 in the standard input ended the
+  `lpu-nn-run-*` commands and lost the remaining output.
+
 ## 0.1.1 (2026-12-23)
 
 ### Added

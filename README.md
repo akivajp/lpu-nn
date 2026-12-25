@@ -180,6 +180,11 @@ $ lpu-nn-train-seq2seq workdir more-data.tsv --resume latest \
     --num-epochs 20 --batch-size 64 --optimizer adam
 ```
 
+A corpus given on a resume replaces the one of the checkpoint, along with the
+statistics kept for each sample; without one, or with the same one, the
+training goes on with both. The vocabulary and the class labels stay those of
+the first run.
+
 `--override-model-params` lifts the restriction for the cases where it is
 safe, such as raising `--max-length`. A change that alters the shape of a
 weight still cannot load, and the command says so.
