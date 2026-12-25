@@ -387,6 +387,9 @@ class Trainer:
         self.checkpoint_model_params: dict[str, Any] = {}
         # 同じく、チェックポイントを書いたときの最適化器の名前
         self.checkpoint_optimizer: str | None = None
+        # 学習がエラーで止まったか (train_epoch の戻り値だけでは、学習する
+        # データが無くなって終えた場合と区別できない)
+        self.failed = False
         # 構築時には未設定で、後から setup で入る
         self.idmaps: Any = None
         self.last_loss: Any = None
@@ -1276,6 +1279,8 @@ class Trainer:
             train_report = self.train_report = self.feed_batches(train_batches, train=True, show_report=True, timeout=cdata.train.timeout, df=self.train_df)
         except Exception as e:
             logger.exception(e)
+            # 学習の完了ではないことを main に伝え、終了コードに反映させる
+            self.failed = True
             return False
         if True:
             # batch size reduction is automatically done in training batches
@@ -2268,7 +2273,22 @@ class Trainer:
         cls.add_argument(group, default.train.sgd_learning_rate, '--sgd-learning-rate', '--sgd-lr', type=float, help='Learning rate for SGD/AdaBound/AMSBound')
         return parser
 
+# シェルの慣例どおり、SIGINT (2) による終了は 128 + 2 で表す
+EXIT_INTERRUPTED = 130
+
 def main(Trainer: Any, modelname: str) -> Any:
+    """Run a training command
+
+    学習コマンドを実行する。
+
+    Returns normally when the training is complete, including when there was
+    no epoch left to run. Otherwise it raises, or exits with 1 when an error
+    stopped the training and with 130 when Ctrl+C did.
+
+    学習を終えたとき (残りのエポックが無いときを含む) は普通に戻る。
+    エラーで止まったときは例外を送出するか終了コード 1 で、Ctrl+C で
+    止めたときは 130 で終了する。
+    """
     parser = Trainer.create_parser(modelname)
     main_parser = parser['main']
     args = main_parser.parse_args()
@@ -2327,7 +2347,7 @@ def main(Trainer: Any, modelname: str) -> Any:
                 ask_continue_if_exist(pidpath)
         else:
             logger.error(f"other training process ({pid}) is running")
-            return False
+            sys.exit(1)
     # saving new process id
     with open(pidpath, 'w') as fobj:
         fobj.write(str(os.getpid()))
@@ -2447,6 +2467,9 @@ def main(Trainer: Any, modelname: str) -> Any:
                 logger.info("exiting training")
             except KeyboardInterrupt:
                 logger.warning("received keyboard interruption again")
+            sys.exit(EXIT_INTERRUPTED)
+        if trainer.failed:
+            logger.error("the training was stopped by the error above")
             sys.exit(1)
 
 # このモジュールに実行の入口は無い (main は Trainer とモデル名を要求する)。
