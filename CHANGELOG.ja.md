@@ -36,6 +36,14 @@ English version is available in [CHANGELOG.md](CHANGELOG.md).
   とおり、無作為に種を選ぶようにしました。
 - 標準入力に UTF-8 でないバイトがあると `lpu-nn-run-*` が止まり、残りの行の
   出力が失われていました。
+- 標準入力に空行があると、`lpu-nn-run-bert-ranker` と
+  `lpu-nn-run-match-ranker` は残りの行を黙って捨て、
+  `lpu-nn-run-bert-classifier` は出力の行がずれていました。入力 1 行につき
+  1 行を出力するようにしました。空行には空行を、採点できない行には `<err>` を
+  出します (タブの無い行で `lpu-nn-run-match-ranker` が止まるのは従来どおり
+  です)。端末から入力するときは、Ctrl-D で終えてください。
+- `lpu-nn-run-bert-ranker --replies` が、形式の誤った行で評価を打ち切り、
+  そこまでの指標を出していました。その行だけを飛ばすようにしました。
 
 ## 0.1.1 (2026-12-23)
 

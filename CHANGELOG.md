@@ -36,6 +36,14 @@
   the code intended.
 - A byte that is not valid UTF-8 in the standard input ended the
   `lpu-nn-run-*` commands and lost the remaining output.
+- A blank line in the standard input silently ended `lpu-nn-run-bert-ranker`
+  and `lpu-nn-run-match-ranker`, and shifted the output of
+  `lpu-nn-run-bert-classifier`. They now write one line per input line: a blank
+  one for a blank line, and `<err>` for a line that cannot be scored (a line
+  without a tab still stops `lpu-nn-run-match-ranker`). At a terminal, end the
+  input with Ctrl-D.
+- A malformed line ended the evaluation of `lpu-nn-run-bert-ranker --replies`,
+  which then reported the metrics of the lines before it. It is now skipped.
 
 ## 0.1.1 (2026-12-23)
 

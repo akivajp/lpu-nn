@@ -139,7 +139,8 @@ embedding, so the two vocabularies have to be the same one. The command
 refuses to start when they differ rather than writing a checkpoint that
 cannot be loaded back.
 
-The scorer writes one predicted label per line. `--ranking` reads
+The scorer writes one predicted label per input line: a blank line for a blank
+one, and `<err>` when it fails. `--ranking` reads
 `sentence<TAB>label` instead and reports MRR and precision at k over the
 known labels. The pair ranker's scorer, `lpu-nn-run-bert-ranker`, reads
 `sentence1|||sentence2` and writes one score per line, or ranks a candidate

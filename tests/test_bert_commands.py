@@ -11,12 +11,15 @@ BERT のコマンドと、それが必要とする語彙まわりのテスト。
 import inspect
 import io
 import sys
+from types import SimpleNamespace
 
 import pytest
+import torch
 
 from lpu_nn.commands import (
     run_bert_classifier,
     run_bert_ranker,
+    run_match_ranker,
     train_bert,
     train_bert_classifier,
     train_bert_ranker,
@@ -343,3 +346,104 @@ class TestMalformedStdin:
         monkeypatch.setattr(sys, 'stdin', io.StringIO('one\n'))
         tolerate_malformed_stdin()
         assert list(sys.stdin) == ['one\n']
+
+
+class StubScorer:
+    """Scores a pair, or a sentence, by its number of words
+
+    語数を得点とする代用モデル。'bad' を含む入力は採点に失敗する。
+    """
+
+    def prepare_input(self, *sentences):
+        ids = tuple(' '.join(sentences).split())
+        return {'x': ids, 'segment_info': ids}
+
+    def prepare_batch(self, *args):
+        return list(args[-1])
+
+    def __call__(self, x, segment_info=None):
+        if any('bad' in ids for ids in x):
+            raise ValueError('bad input')
+        return torch.tensor([float(len(ids)) for ids in x])
+
+    def score(self, queries, replies):
+        return self([f'{q} {r}'.split() for q, r in zip(queries, replies, strict=True)])
+
+
+class StubClassifier(StubScorer):
+    """Tells the sentences of one word from the longer ones"""
+
+    def __call__(self, x, segment_info=None):
+        return torch.stack([torch.tensor([2.0, n]) for n in super().__call__(x)])
+
+
+class TestOneOutputLinePerInputLine:
+    """The outputs stay aligned with the inputs
+
+    出力の行が、入力の行と対応し続けること。以前は、空行で残りの入力を
+    黙って捨てるか、空行の分だけ出力が詰まっていた。
+    """
+
+    @staticmethod
+    def run(monkeypatch, capsys, function, module, trainer_name, model, text,
+            batch_size, **options):
+        class Trainer:
+            labels = ('short', 'long')
+
+            def load_status(self, path):
+                self.model = model
+                return self
+
+        monkeypatch.setattr(module, trainer_name, Trainer)
+        monkeypatch.setattr(sys, 'stdin', io.StringIO(text))
+        function(SimpleNamespace(model='model', gpu=-1, batch_size=batch_size,
+                                 **options))
+        return capsys.readouterr().out.splitlines()
+
+    @pytest.mark.parametrize('batch_size', [1, 2, 3, 100])
+    def test_the_classifier(self, monkeypatch, capsys, batch_size):
+        monkeypatch.setattr(run_bert_classifier, 'load_labels_for', lambda *args: None)
+        lines = self.run(
+            monkeypatch, capsys, run_bert_classifier.run_classifier,
+            run_bert_classifier.train_bert_classifier, 'BertClassifierTrainer',
+            StubClassifier(), 'a\n\na b c\n\n\na', batch_size, ranking=False)
+        assert lines == ['short', '', 'long', '', '', 'short']
+
+    @pytest.mark.parametrize('batch_size', [1, 2, 3, 100])
+    def test_the_bert_ranker(self, monkeypatch, capsys, batch_size):
+        lines = self.run(
+            monkeypatch, capsys, run_bert_ranker.run_ranker,
+            run_bert_ranker.train_bert_ranker, 'BertRankerTrainer',
+            StubScorer(), 'a ||| b\n\n\nno separator\na b ||| c\n', batch_size,
+            replies=None)
+        assert lines == ['2.0', '', '', '<err>', '3.0']
+
+    @pytest.mark.parametrize('batch_size', [1, 2, 3, 100])
+    def test_the_match_ranker(self, monkeypatch, capsys, batch_size):
+        lines = self.run(
+            monkeypatch, capsys, run_match_ranker.eval_ranker,
+            run_match_ranker.train_match_ranker, 'RankerTrainer',
+            StubScorer(), 'a\tb\n\n\na b\tc\n', batch_size,
+            replies=None, evaluate=None)
+        assert lines == ['2.0', '', '', '3.0']
+
+    def test_a_failed_batch_reports_every_line(self, monkeypatch, capsys):
+        lines = self.run(
+            monkeypatch, capsys, run_bert_ranker.run_ranker,
+            run_bert_ranker.train_bert_ranker, 'BertRankerTrainer',
+            StubScorer(), 'a ||| b\nbad ||| c\na ||| b\n', 2, replies=None)
+        assert lines == ['<err>', '<err>', '2.0']
+
+    def test_a_malformed_query_does_not_end_the_ranking(self, monkeypatch, capsys, tmp_path):
+        # 以前は、最初の誤った行で評価を打ち切り、そこまでの指標を出していた
+        replies = tmp_path / 'replies.txt'
+        replies.write_text('x\ny z\n', encoding='utf-8')
+        ranks = []
+        monkeypatch.setattr(run_bert_ranker.ranking, 'calc_mean_reciprocal_rank',
+                            lambda given: ranks.extend(given) or 0.0)
+        self.run(
+            monkeypatch, capsys, run_bert_ranker.run_ranker,
+            run_bert_ranker.train_bert_ranker, 'BertRankerTrainer',
+            StubScorer(), 'q ||| y z\n\nno separator\nq ||| x\n', 1,
+            replies=str(replies))
+        assert ranks == [1, 2]

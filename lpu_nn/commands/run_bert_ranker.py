@@ -5,7 +5,6 @@ import argparse
 import pandas as pd
 import sys
 import time
-import traceback
 
 # 3rd
 import torch
@@ -19,7 +18,7 @@ logger = logging.getColorLogger(__name__)
 dprint = logger.debug_print
 
 from lpu_nn.common import training
-from lpu_nn.common.files import tolerate_malformed_stdin
+from lpu_nn.common.files import read_stdin_batches, tolerate_malformed_stdin
 
 from lpu_nn.commands import train_bert_ranker
 
@@ -117,12 +116,15 @@ def run_ranker(args):
         for line in pview(args.replies, 'loading replies: '):
             replies.append(line.strip())
         correct_ranks = []
-        try:
-            for i, line in enumerate(sys.stdin):
-                sent_number = i+1
-                line = line.strip()
-                dprint(sent_number)
-                dprint(line)
+        for i, line in enumerate(sys.stdin):
+            sent_number = i+1
+            line = line.strip()
+            if not line:
+                continue
+            dprint(sent_number)
+            dprint(line)
+            # 1 行の誤りで残りの行の評価を失わないよう、行ごとに捕捉する
+            try:
                 query, correct = line.split('|||')
                 query = query.strip()
                 correct = correct.strip()
@@ -132,8 +134,9 @@ def run_ranker(args):
                 dprint(correct_rank)
                 # 見つからなければ None (未検出) のまま指標へ渡す
                 correct_ranks.append(correct_rank)
-        except Exception as e:
-            logger.exception(e)
+            except Exception as e:
+                logger.error(f"skipping line {sent_number}")
+                logger.exception(e)
         if not correct_ranks:
             logger.error("no query/reply pair could be scored")
             return
@@ -153,47 +156,44 @@ def run_ranker(args):
         dprint(sys.stdin.isatty())
         if sys.stdin.isatty():
             args.batch_size = 1
-        sent_number = 0
-        while True:
-            sent_number += 1
+        for lines in read_stdin_batches(args.batch_size):
+            # 出力を入力の行と対応させるため、入力 1 行につき必ず 1 行を出す。
+            # 空行には空行を、採点できない行には <err> を返す
+            outputs = ['<err>' if line else '' for line in lines]
+            list_index = []
             list_input = []
-            lines = []
-            for _ in range(args.batch_size):
-                line = sys.stdin.readline().strip()
-                if line:
-                    lines.append(line)
-                    try:
-                        dprint(sent_number)
-                        dprint(line)
-                        sent1, sent2 = line.split('|||')
-                        sent1 = sent1.strip()
-                        sent2 = sent2.strip()
-                        dprint(sent1)
-                        dprint(sent2)
-                    except Exception:
-                        logger.exception(traceback.format_exc())
-                        continue
+            for index, line in enumerate(lines):
+                if not line:
+                    continue
+                try:
+                    dprint(line)
+                    sent1, sent2 = line.split('|||')
+                    sent1 = sent1.strip()
+                    sent2 = sent2.strip()
+                    dprint(sent1)
+                    dprint(sent2)
                     # <cls> の付与とセグメント ID の割り当ては
                     # prepare_input が行う
                     list_input.append(model.prepare_input(sent1, sent2))
-            if not lines:
-                break
-            elif not list_input:
-                continue
-            try:
-                time_start = time.time()
-                #batch_seq   = chainer.Variable(xp.array(seq, dtype=np.int32))
-                df = pd.DataFrame(list_input)
-                with torch.no_grad():
-                    batch_x = model.prepare_batch(df.x)
-                    batch_segment_info = model.prepare_batch(df.segment_info)
-                    scores = model(batch_x, batch_segment_info)
-                for s in scores:
-                    print(float(s))
-                dprint(time.time() - time_start)
-            except Exception as e:
-                logger.exception(e)
-                sys.stdout.write("<err>\n")
+                    list_index.append(index)
+                except Exception as e:
+                    logger.exception(e)
+            if list_input:
+                try:
+                    time_start = time.time()
+                    #batch_seq   = chainer.Variable(xp.array(seq, dtype=np.int32))
+                    df = pd.DataFrame(list_input)
+                    with torch.no_grad():
+                        batch_x = model.prepare_batch(df.x)
+                        batch_segment_info = model.prepare_batch(df.segment_info)
+                        scores = model(batch_x, batch_segment_info)
+                    for index, s in zip(list_index, scores, strict=True):
+                        outputs[index] = str(float(s))
+                    dprint(time.time() - time_start)
+                except Exception as e:
+                    logger.exception(e)
+            for output in outputs:
+                sys.stdout.write(f"{output}\n")
             sys.stdout.flush()
 
 if __name__ == '__main__':

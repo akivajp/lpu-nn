@@ -17,7 +17,7 @@ from lpu.common import logging
 from lpu.common.progress import view as pview
 from lpu.metrics import ranking
 from lpu_nn.common import training
-from lpu_nn.common.files import tolerate_malformed_stdin
+from lpu_nn.common.files import read_stdin_batches, tolerate_malformed_stdin
 from lpu_nn.commands import train_match_ranker
 
 logger = logging.getColorLogger(__name__)
@@ -225,54 +225,42 @@ def eval_ranker(args):
         dprint(sys.stdin.isatty())
         if sys.stdin.isatty():
             args.batch_size = 1
-        pair_number = 0
         time_start = time.time()
-        while True:
-            #list_seq = []
+        for lines in read_stdin_batches(args.batch_size):
+            # 出力を入力の行と対応させるため、入力 1 行につき必ず 1 行を出す。
+            # 空行には空行を、採点できない行には <err> を返す
+            outputs = ['<err>' if line else '' for line in lines]
+            list_index = []
             list_s1 = []
             list_s2 = []
-            lines = []
-            last = False
-            for _ in range(args.batch_size):
-                pair_number += 1
-                line = sys.stdin.readline().strip()
-                #dprint(line)
+            for index, line in enumerate(lines):
                 if not line:
-                    #logger.debug("not line")
-                    last = True
-                if line:
-                    lines.append(line)
-                    try:
-                        #dprint(pair_number)
-                        #dprint(line)
-                        #sent1, sent2 = line.split('\t')
-                        sent1, sent2 = line.split('\t')[:2] # ignoring after 2nd column (may containing correct scores)
-                        sent1 = sent1.strip()
-                        sent2 = sent2.strip()
-                    except Exception:
-                        logger.error(traceback.format_exc())
-                        #continue
-                        sys.exit(1)
-                    list_s1.append(sent1)
-                    list_s2.append(sent2)
-            if not list_s1 or not list_s2:
-                logger.debug("empty")
-            else:
+                    continue
+                try:
+                    #sent1, sent2 = line.split('\t')
+                    sent1, sent2 = line.split('\t')[:2] # ignoring after 2nd column (may containing correct scores)
+                    sent1 = sent1.strip()
+                    sent2 = sent2.strip()
+                except Exception:
+                    logger.error(traceback.format_exc())
+                    #continue
+                    sys.exit(1)
+                list_index.append(index)
+                list_s1.append(sent1)
+                list_s2.append(sent2)
+            if list_index:
                 try:
                     with torch.no_grad():
                         batch_s1 = model.prepare_batch('s1', list_s1)
                         batch_s2 = model.prepare_batch('s2', list_s2)
                         pred_scores = model.score(batch_s1, batch_s2)
-                    for s in pred_scores:
-                        print(float(s))
+                    for index, s in zip(list_index, pred_scores, strict=True):
+                        outputs[index] = str(float(s))
                 except Exception as e:
                     logger.exception(e)
-                    sys.stdout.write("<err>\n")
-                    break
-                sys.stdout.flush()
-            if last:
-                #logger.debug("last")
-                break
+            for output in outputs:
+                sys.stdout.write(f"{output}\n")
+            sys.stdout.flush()
         logger.debug("done")
         dprint(time.time() - time_start)
         dprint(time.time() - time_start)

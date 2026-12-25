@@ -8,6 +8,7 @@
 
 import io
 import sys
+from collections.abc import Iterator
 
 
 def tolerate_malformed_stdin() -> None:
@@ -24,6 +25,37 @@ def tolerate_malformed_stdin() -> None:
     # テスト等で差し替えられた標準入力は、reconfigure を持たないことがある
     if isinstance(sys.stdin, io.TextIOWrapper):
         sys.stdin.reconfigure(errors='backslashreplace')
+
+
+def read_stdin_batches(batch_size: int) -> Iterator[list[str]]:
+    '''Yield the lines of the standard input, up to batch_size at a time
+
+    標準入力の行を、batch_size 行ずつまとめて返す。
+
+    The lines are stripped, and the blank ones are kept, so that the caller can
+    write one output line per input line. Only the end of the input ends the
+    iteration.
+
+    行は前後の空白を除いて返す。呼び出し側が入力 1 行につき 1 行を出力できる
+    よう、空行も残す。繰り返しは入力の終わりでだけ終わる。
+
+    Args:
+        batch_size: The maximum number of lines of a batch.
+            1 回にまとめる行数の上限。
+
+    Yields:
+        The lines of a batch, at least one.
+            1 行以上の行のリスト。
+    '''
+    lines: list[str] = []
+    # 対話入力ですぐ応答できるよう、1 行ずつ読む
+    while line := sys.stdin.readline():
+        lines.append(line.strip())
+        if len(lines) >= batch_size:
+            yield lines
+            lines = []
+    if lines:
+        yield lines
 
 
 class PastedFile(io.IOBase):

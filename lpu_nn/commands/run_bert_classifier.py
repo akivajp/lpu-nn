@@ -5,7 +5,6 @@ import argparse
 import os
 import sys
 import time
-import traceback
 
 # 3rd
 import torch
@@ -14,7 +13,7 @@ import torch
 from lpu.common import logging
 from lpu.metrics import ranking
 from lpu_nn.commands import train_bert_classifier
-from lpu_nn.common.files import tolerate_malformed_stdin
+from lpu_nn.common.files import read_stdin_batches, tolerate_malformed_stdin
 
 logger = logging.getColorLogger(__name__)
 dprint = logger.debug_print
@@ -172,46 +171,30 @@ def run_classifier(args):
         dprint(sys.stdin.isatty())
         if sys.stdin.isatty():
             args.batch_size = 1
-        sent_number = 0
-        while True:
-            sent_number += 1
-            #list_seq = []
-            lines = []
-            last = False
-            for _ in range(args.batch_size):
-                line = sys.stdin.readline()
-                if not line:
-                    last = True
-                line = line.strip()
-                if line:
-                    lines.append(line)
-                    try:
-                        dprint(sent_number)
-                        dprint(line)
-                    except Exception:
-                        logger.exception(traceback.format_exc())
-                        continue
-            if not lines:
-                logger.debug("empty")
-            else:
+        for lines in read_stdin_batches(args.batch_size):
+            # 出力を入力の行と対応させるため、入力 1 行につき必ず 1 行を出す。
+            # 空行には空行を、分類できない行には <err> を返す
+            outputs = ['<err>' if line else '' for line in lines]
+            list_index = [index for index, line in enumerate(lines) if line]
+            dprint(lines)
+            if list_index:
                 try:
                     time_start = time.time()
                     #batch_seq   = chainer.Variable(xp.array(seq, dtype=np.int32))
                     #batch_seq = F.pad_sequence(list_seq, padding=-1)
                     with torch.no_grad():
-                        scores = predict(model, lines)
-                    for row in scores:
+                        scores = predict(model, [lines[index] for index in list_index])
+                    for index, row in zip(list_index, scores, strict=True):
                         dprint(row.tolist())
                         # 最尤クラスのラベルを 1 行 1 件で書き出す
                         # (従来は dprint のみで標準出力に何も出なかった)
-                        print(trainer.labels[int(row.argmax())])
+                        outputs[index] = trainer.labels[int(row.argmax())]
                     dprint(time.time() - time_start)
                 except Exception as e:
                     logger.exception(e)
-                    sys.stdout.write("<err>\n")
-                sys.stdout.flush()
-            if last:
-                break
+            for output in outputs:
+                sys.stdout.write(f"{output}\n")
+            sys.stdout.flush()
 
 if __name__ == '__main__':
     main()
