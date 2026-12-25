@@ -203,8 +203,22 @@ class Dataset:
         buf = self.getbuffer(start, stop, step)
         #converters = gen_converters(main_fields)
         #return pd.read_csv(buf, self.sep, converters=converters, index_col='index')
+        # pandas turns "None", "null", "NA" and the like into missing values,
+        # and a column of numbers into integers. A sentence, a tag or a label
+        # is text whatever it spells, so those columns are read as they are.
+        # A score, and the bookkeeping columns, are still parsed.
+        # (pandas は "None"・"null"・"NA" などを欠損値に、数字だけの列を整数に
+        #  変える。文・タグ・ラベルは何と書かれていても文字列なので、そのまま
+        #  読む。スコアと管理用の列は従来どおり解釈させる)
+        text_columns = [column for column, ftype in main_fields.items()
+                        if ftype != 'score' and column in self.headers]
+        other_columns = [column for column in self.headers
+                         if column not in text_columns]
         # pandas 3.0 で sep の位置引数渡しは廃止された (キーワード必須)
-        return pd.read_csv(buf, sep=self.sep, index_col='index')
+        return pd.read_csv(buf, sep=self.sep, index_col='index',
+                           dtype=dict.fromkeys(text_columns, str),
+                           keep_default_na=False,
+                           na_values={column: ['', 'nan', 'NaN'] for column in other_columns})
 
     def __getitem__(self, i: "int | slice") -> Any:
         #print(i)
@@ -241,7 +255,7 @@ class Dataset:
 #def build_train_data(main_fields, save_path, train_file, vocab, sep= '\t', max_length=None):
 def build_train_data(main_fields: Mapping[str, str], save_path: str, train_file: Any,
                      sep: str = '\t', max_length: "int | None" = None) -> None:
-    writer = csv.writer(open(save_path, 'w'), delimiter=sep)
+    writer = csv.writer(open(save_path, 'w', encoding='utf-8', newline=''), delimiter=sep)
     #header = ['index', 'x', 't', 'len_x', 'len_t', 'cost', 'last_epoch', 'last_step', 'feed_count', 'criterion', 'last_pred']
     #header = ['index', 'x', 't', 'criterion']
     #header = ['index', 'x', 't', 'len_x', 'len_t', 'cost', 'last_epoch', 'last_step', 'feed_count', 'criterion', 'priority', 'last_pred']
@@ -323,10 +337,22 @@ def load_eval_data(main_fields: Mapping[str, str], file_or_buffer: Any,
     if isinstance(file_or_buffer, str):
         fobj = open(file_or_buffer, encoding='utf-8', errors='backslashreplace')
     rows = []
+    main_columns = list(main_fields.keys())
     #converters = gen_converters(main_fields)
-    for _i, line in enumerate(fobj):
+    for i, line in enumerate(fobj):
         try:
             fields = line.strip().split(sep)
+            # As with the training data, extra columns are ignored and a line
+            # that lacks one is skipped. A single blank line at the end of the
+            # file used to abort the run.
+            # (訓練データと同じく、余分な列は無視し、列の足りない行は飛ばす。
+            #  以前はファイル末尾の空行 1 つで処理全体が止まっていた)
+            if len(fields) < len(main_columns):
+                logger.warning(
+                    f"skipping line {i+1} of the evaluation data: expected "
+                    f"{len(main_columns)} columns, but found {len(fields)}")
+                continue
+            fields = fields[:len(main_columns)]
             #fields = [vocab.encode_ids(field) for field in fields]
             #for j, ftype in enumerate(format_types):
             #    if ftype == 'seq':
@@ -336,7 +362,6 @@ def load_eval_data(main_fields: Mapping[str, str], file_or_buffer: Any,
         except Exception as e:
             logger.exception(e)
     #df = pd.DataFrame(rows, columns=['x', 't'])
-    main_columns = list(main_fields.keys())
     df = pd.DataFrame(rows, columns=main_columns)
     len_total = 0
     for column, type in main_fields.items():

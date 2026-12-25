@@ -593,8 +593,10 @@ class Trainer:
     def init_random(self, args: Any) -> None:
         cdata = self.config.data
         if cdata.train.random_seed < 0:
-            #cdata.train.random_seed = random.randint(0, 2 ** 16)
-            cdata.train.random_seed = torch.initial_seed()
+            # 負の値は「毎回変える」の指定。選んだ値は設定に残るため再現できる。
+            # torch.initial_seed() は未設定だと固定値を返し、NumPy が受け付ける
+            # 32 bit も超えるため、そのまま ValueError になっていた
+            cdata.train.random_seed = random.SystemRandom().randrange(2 ** 32)
         random.seed(cdata.train.random_seed)
         np.random.seed(cdata.train.random_seed)
         torch.manual_seed(cdata.train.random_seed)

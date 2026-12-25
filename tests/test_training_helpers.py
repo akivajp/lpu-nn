@@ -165,3 +165,21 @@ class TestSetupOptimizer:
         model(torch.randn(2, 4)).pow(2).mean().backward()
         optimizer.step()
         assert all(torch.isfinite(p).all() for p in model.parameters())
+
+
+class TestRandomSeed:
+    @staticmethod
+    def seed(value):
+        trainer = SimpleNamespace(config=SimpleNamespace(data=SimpleNamespace(
+            train=SimpleNamespace(random_seed=value))))
+        training.Trainer.init_random(trainer, None)
+        return trainer.config.data.train.random_seed
+
+    def test_a_negative_seed_is_replaced_by_a_random_one(self):
+        # 以前は NumPy が受け付けない大きさの値になり、必ず落ちていた
+        seeds = {self.seed(-1) for _ in range(4)}
+        assert len(seeds) > 1
+        assert all(0 <= seed < 2 ** 32 for seed in seeds)
+
+    def test_a_given_seed_is_kept(self):
+        assert self.seed(7) == 7

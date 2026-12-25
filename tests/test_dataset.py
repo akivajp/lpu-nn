@@ -252,3 +252,48 @@ class TestDatasetEdgeCases:
         data = dataset.Dataset(str(path))
         assert len(data) == 2
         assert list(data.iter(headers=False)) == ['0\tx', '1\ty']
+
+
+class TestTextIsKeptAsWritten:
+    '''Words that pandas would read as missing values or as numbers
+
+    pandas が欠損値や数値と解釈してしまう語。
+    '''
+    FIELDS = {'x': 'seq', 't': 'label', 's': 'score'}  # noqa: RUF012
+
+    def load(self, tmp_path, text):
+        path = tmp_path / 'train_data.tsv'
+        dataset.build_train_data(self.FIELDS, str(path), io.StringIO(text))
+        return dataset.Dataset(str(path)).to_df(self.FIELDS)
+
+    def test_a_sentence_spelling_a_missing_value_survives(self, tmp_path):
+        words = ['None', 'null', 'NA', 'N/A', 'nan', 'NaN']
+        frame = self.load(tmp_path, ''.join(f'{w}\t{w}\t1\n' for w in words))
+        assert frame['x'].tolist() == words
+        assert frame['t'].tolist() == words
+
+    def test_a_numeric_label_stays_text_and_a_score_is_a_number(self, tmp_path):
+        frame = self.load(tmp_path, '10\t0\t0.5\n20\t1\t1\n')
+        assert frame['x'].tolist() == ['10', '20']
+        assert frame['t'].tolist() == ['0', '1']
+        assert frame['s'].tolist() == [0.5, 1.0]
+
+    def test_a_missing_criterion_is_still_a_number(self, tmp_path):
+        # 学習の途中で保存した表では、criterion が空欄のことがある
+        path = tmp_path / 'train_data.tsv'
+        path.write_text('index\tx\tcriterion\n0\ta\t\n1\tb\t1.5\n', encoding='utf-8')
+        frame = dataset.Dataset(str(path)).to_df({'x': 'seq'})
+        assert frame['criterion'].dtype == float
+        assert frame['criterion'].isna().tolist() == [True, False]
+
+
+class TestMalformedEvalLines:
+    FIELDS = {'x': 'seq', 't': 'seq'}  # noqa: RUF012
+
+    def test_a_line_lacking_a_column_is_skipped(self):
+        frame = dataset.load_eval_data(self.FIELDS, io.StringIO('a\tb\n\nc\nd\te\n'))
+        assert frame['x'].tolist() == ['a', 'd']
+
+    def test_an_extra_column_is_ignored_as_in_training(self):
+        frame = dataset.load_eval_data(self.FIELDS, io.StringIO('a\tb\tz\nc\td\n'))
+        assert frame['t'].tolist() == ['b', 'd']
