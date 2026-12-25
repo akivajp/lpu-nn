@@ -18,15 +18,26 @@ from lpu_nn.commands import train_bert_classifier
 logger = logging.getColorLogger(__name__)
 dprint = logger.debug_print
 
+def predict(model, queries):
+    """Classify sentences given as text or as ID sequences
+
+    文字列または ID 列で渡された文を分類し、クラスごとの得点を返す。
+    学習時と同じ形にするため、先頭の <cls> とセグメント ID は
+    prepare_input に付けさせる (プーリングは先頭の位置を読む)。
+    """
+    inputs = [model.prepare_input(query) for query in queries]
+    x = model.prepare_batch([i['x'] for i in inputs])
+    segment_info = model.prepare_batch([i['segment_info'] for i in inputs])
+    return model(x, segment_info=segment_info)
+
 def score(trainer, query_list, replies, batch_size=1):
     #batch_s1 = trainer.prepare_batch([query_list])
     scores = []
     for i in range(0, len(query_list), batch_size):
         #batch_s1 = trainer.prepare_batch(query_list[i:i+batch_size])
-        batch_s1 = trainer.model.prepare_batch(query_list[i:i+batch_size])
         #scores += trainer.model(batch_s1).data.tolist()
         #score, features = trainer.model(batch_s1)
-        score = trainer.model(batch_s1)
+        score = predict(trainer.model, query_list[i:i+batch_size])
         scores += score.tolist()
     return scores
 
@@ -185,12 +196,8 @@ def run_classifier(args):
                     time_start = time.time()
                     #batch_seq   = chainer.Variable(xp.array(seq, dtype=np.int32))
                     #batch_seq = F.pad_sequence(list_seq, padding=-1)
-                    # trainer ではなく model が prepare_batch を持つ。
-                    # F は chainer.functions の残骸で存在しない
                     with torch.no_grad():
-                        batch_s1 = model.prepare_batch(lines)
-                        scores = model(batch_s1)
-                    dprint(batch_s1)
+                        scores = predict(model, lines)
                     for row in scores:
                         dprint(row.tolist())
                         # 最尤クラスのラベルを 1 行 1 件で書き出す

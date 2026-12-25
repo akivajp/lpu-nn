@@ -297,3 +297,31 @@ class TestLoadLabelsForScorer:
         trainer = make_trainer()
         with pytest.raises(RuntimeError, match='not found labels file'):
             run_bert_classifier.load_labels_for(trainer, str(tmp_path))
+
+
+class TestScorerInput:
+    """The scorer feeds the model what the training feeds it
+
+    推論時も、学習時と同じ形の入力をモデルへ渡す。
+    """
+
+    def test_the_scorer_builds_the_input_of_the_training(self):
+        # <cls> を付けないと、プーリングが読む先頭が文の最初の語になる
+        class Model:
+            def __init__(self):
+                self.calls = []
+
+            def prepare_input(self, seq):
+                ids = (9, *map(len, seq.split()))
+                return {'x': ids, 'segment_info': (1,) * len(ids)}
+
+            def prepare_batch(self, seq):
+                return list(seq)
+
+            def __call__(self, x, segment_info=None):
+                self.calls.append((x, segment_info))
+                return x
+
+        model = Model()
+        run_bert_classifier.predict(model, ['a bb', 'ccc'])
+        assert model.calls == [([(9, 1, 2), (9, 3)], [(1, 1, 1), (1, 1)])]
