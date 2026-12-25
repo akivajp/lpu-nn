@@ -215,10 +215,14 @@ class Dataset:
         other_columns = [column for column in self.headers
                          if column not in text_columns]
         # pandas 3.0 で sep の位置引数渡しは廃止された (キーワード必須)
+        # The missing values are sets, since pandas 2 fails on a list for the
+        # index column when keep_default_na is off.
+        # (欠損値は集合で渡す。pandas 2 は keep_default_na が無効のとき、
+        #  索引の列にリストを渡すと落ちる)
         return pd.read_csv(buf, sep=self.sep, index_col='index',
                            dtype=dict.fromkeys(text_columns, str),
                            keep_default_na=False,
-                           na_values={column: ['', 'nan', 'NaN'] for column in other_columns})
+                           na_values={column: {'', 'nan', 'NaN'} for column in other_columns})
 
     def __getitem__(self, i: "int | slice") -> Any:
         #print(i)
