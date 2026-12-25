@@ -14,6 +14,7 @@ import torch
 from lpu.common import logging
 from lpu.metrics import ranking
 from lpu_nn.commands import train_bert_classifier
+from lpu_nn.common.files import tolerate_malformed_stdin
 
 logger = logging.getColorLogger(__name__)
 dprint = logger.debug_print
@@ -114,6 +115,7 @@ def run_classifier(args):
         model.to(args.gpu)
         logger.info(f"using gpu: {args.gpu}")
     logger.info("loaded")
+    tolerate_malformed_stdin()
 
     if args.ranking:
         #replies = []

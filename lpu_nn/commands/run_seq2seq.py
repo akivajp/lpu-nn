@@ -10,6 +10,7 @@ import time
 # local
 from lpu.common import logging
 from lpu_nn.commands import train_seq2seq
+from lpu_nn.common.files import tolerate_malformed_stdin
 
 logger = logging.getColorLogger(__name__)
 dprint = logger.debug_print
@@ -39,6 +40,7 @@ def main() -> None:
     if args.gpu >= 0:
         model.to(args.gpu)
     logger.info("loaded")
+    tolerate_malformed_stdin()
     #trainer.config.max_steps = args.max_steps
     trainer.set_max_steps(args.max_steps)
 

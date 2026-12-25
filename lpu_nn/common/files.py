@@ -7,6 +7,23 @@
 '''
 
 import io
+import sys
+
+
+def tolerate_malformed_stdin() -> None:
+    '''Escape the undecodable bytes of the standard input
+
+    標準入力のデコードできないバイトを、エスケープして読む。
+
+    A single such byte raises UnicodeDecodeError from the iteration itself,
+    which would lose the output of every remaining line.
+
+    1 バイトでも含まれると、行の繰り返し自体が UnicodeDecodeError になり、
+    残りの行の出力がすべて失われる。
+    '''
+    # テスト等で差し替えられた標準入力は、reconfigure を持たないことがある
+    if isinstance(sys.stdin, io.TextIOWrapper):
+        sys.stdin.reconfigure(errors='backslashreplace')
 
 
 class PastedFile(io.IOBase):

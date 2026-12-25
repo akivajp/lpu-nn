@@ -17,6 +17,7 @@ from lpu.common import logging
 from lpu.common.progress import view as pview
 from lpu.metrics import ranking
 from lpu_nn.common import training
+from lpu_nn.common.files import tolerate_malformed_stdin
 from lpu_nn.commands import train_match_ranker
 
 logger = logging.getColorLogger(__name__)
@@ -172,6 +173,7 @@ def eval_ranker(args):
         test_df = trainer.load_eval_data(args.evaluate)
         return trainer.evaluate('test', test_df, args)
 
+    tolerate_malformed_stdin()
     if args.replies:
         # rank() / prepare_batch() は生文字列をそのまま扱えるため、
         # ここで id 列へ変換しない (変換すると dict のキーにできない)

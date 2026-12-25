@@ -9,6 +9,7 @@ import sentencepiece as spm
 
 # local
 from lpu.common import logging
+from lpu_nn.common.files import tolerate_malformed_stdin
 
 logger = logging.getColorLogger(__name__)
 dprint = logger.debug_print
@@ -21,6 +22,7 @@ def run_tokenizer(model, output_format=DEFAULT_FORMAT):
     sp.load(model)
     #dprint(sp)
     dprint(len(sp))
+    tolerate_malformed_stdin()
     for line in sys.stdin:
         line = line.rstrip('\n')
         #dprint(line)

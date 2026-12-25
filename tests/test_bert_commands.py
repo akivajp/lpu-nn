@@ -9,6 +9,8 @@ BERT のコマンドと、それが必要とする語彙まわりのテスト。
 '''
 
 import inspect
+import io
+import sys
 
 import pytest
 
@@ -20,6 +22,7 @@ from lpu_nn.commands import (
     train_bert_ranker,
 )
 from lpu_nn.common import training
+from lpu_nn.common.files import tolerate_malformed_stdin
 from lpu_nn.common.tokenizer import train_tokenizer
 
 
@@ -325,3 +328,18 @@ class TestScorerInput:
         model = Model()
         run_bert_classifier.predict(model, ['a bb', 'ccc'])
         assert model.calls == [([(9, 1, 2), (9, 3)], [(1, 1, 1), (1, 1)])]
+
+
+class TestMalformedStdin:
+    @pytest.mark.parametrize('encoding', ['utf-8', 'cp932'])
+    def test_a_malformed_byte_does_not_stop_the_input(self, monkeypatch, encoding):
+        stdin = io.TextIOWrapper(io.BytesIO(b'one\n\xff\ntwo\n'), encoding=encoding)
+        monkeypatch.setattr(sys, 'stdin', stdin)
+        tolerate_malformed_stdin()
+        lines = list(sys.stdin)
+        assert (lines[0], lines[2]) == ('one\n', 'two\n')
+
+    def test_a_replaced_stdin_is_left_alone(self, monkeypatch):
+        monkeypatch.setattr(sys, 'stdin', io.StringIO('one\n'))
+        tolerate_malformed_stdin()
+        assert list(sys.stdin) == ['one\n']

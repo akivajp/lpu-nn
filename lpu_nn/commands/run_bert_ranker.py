@@ -19,6 +19,7 @@ logger = logging.getColorLogger(__name__)
 dprint = logger.debug_print
 
 from lpu_nn.common import training
+from lpu_nn.common.files import tolerate_malformed_stdin
 
 from lpu_nn.commands import train_bert_ranker
 
@@ -106,6 +107,7 @@ def run_ranker(args):
         model.to(args.gpu)
         logger.info(f"using gpu: {args.gpu}")
     logger.info("loaded")
+    tolerate_malformed_stdin()
 
     if args.replies:
         # sent2idvec は廃止された旧 API。prepare_input が生文字列を
