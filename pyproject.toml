@@ -39,9 +39,11 @@ classifiers = [
 # lpu が設定・ロギング・進捗表示・ファイル操作の基盤を提供し、
 # 残りがニューラル部分そのものの依存となる。
 dependencies = [
-    # IDMap, the safe_* file helpers and lpu.metrics.ranking arrived in 0.6.
-    # (IDMap、safe_* 系のファイル補助、lpu.metrics.ranking は 0.6 で入った)
-    "lpu>=0.6",
+    # IDMap, the safe_* file helpers and lpu.metrics.ranking arrived in 0.6;
+    # 0.6.4 fixes helpers that emptied or lost files.
+    # (IDMap、safe_* 系のファイル補助、lpu.metrics.ranking は 0.6 で入った。
+    # 0.6.4 で、ファイルが空になる・失われる不具合を直した)
+    "lpu>=0.6.4",
     "torch>=2.4",
     "sentencepiece>=0.2",
     "numpy>=1.24",
