@@ -194,6 +194,26 @@ Note that resuming without raising `--num-epochs` past the epoch already
 reached does nothing at all: there is no epoch left to run, so no checkpoint
 is written.
 
+### Exit status
+
+The training commands exit with
+
+| Status | Meaning |
+|---|---|
+| 0 | The training is complete. This includes a resume with no epoch left to run, and a corpus with nothing left to train on. |
+| 1 | An error stopped the training, or it could not start, for example because another process is training in the same work directory. |
+| 2 | The command line is invalid. |
+| 130 | Ctrl+C stopped the training. |
+
+After an error, `record.latest` holds the last epoch that finished, if any,
+and `--resume latest` goes on from there. Ctrl+C also saves the model as it is
+at that moment, and a resume runs the interrupted epoch again.
+
+An error during the evaluation, or a batch that does not fit into the video
+memory, is only logged: the training goes on, and does not change the status.
+In a script where a failed training should not stop the rest, write
+`lpu-nn-train-seq2seq ... || true`.
+
 ### Language modeling and the tokenizer
 
 The language model trains on plain text, one sentence per line, and learns

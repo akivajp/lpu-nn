@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### Changed
+
+- **Behavior change**: the training commands exit with status 1 when an error
+  stops the training, or when another process is training in the same work
+  directory; both used to exit with 0. Ctrl+C during the training exits with
+  130 instead of 1, to tell it from an error. Scripts that run with `set -e`,
+  and job schedulers, now see such a run as failed. To ignore the status as
+  before, append `|| true` to the command.
+
 ### Fixed
 
 - Resuming a run (`--resume`):
